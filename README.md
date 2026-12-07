@@ -10,39 +10,48 @@ A fast, deterministic Kociemba two-phase solver written in plain JavaScript
 - Cubie model (corner/edge permutation + orientation) with move tables
   composed from the six quarter-turns (the kit's own cube definition).
 - Coordinates: phase 1 = twist (3^7), flip (2^11), slice (C(12,4));
-  phase 2 = corner permutation (8!), UD-edge permutation (8!),
-  E-slice permutation (4!).
+  phase 2 = corner permutation (8!), axis-edge permutation (8!),
+  E-slice permutation (4!). All coordinates are built **per axis**
+  (UD, FB, RL): twist, flip, slice and phase-2 tables are axis-relative.
+  Flip is axis-dependent — sharing the UD flip table across axes is wrong
+  (it made the FB axis return invalid solutions); each axis gets its own
+  flip table, built by a verified fast construction.
 - Combined pruning tables for a tight phase-1 heuristic: (twist,slice),
-  (flip,slice), and (twist,flip); phase-2 (corner-perm,E-edge) and
-  (UD-edge,E-edge).
+  (flip,slice), and (twist,flip) — the (twist,flip) table is built only
+  for UD and FB (the axes where it earns moves); RL uses max(twist,slice),
+  max(flip,slice). Phase-2 (corner-perm,E-edge) and (axis-edge,E-edge).
 - Two-phase IDA* search: phase 1 enumerates prefixes to the G1 subgroup
   (checking G1 at every node, so a G1 state found early can still be
   extended — the "sandwich" effect); phase 2 is an optimal IDA* per prefix.
-- Two views (the cube and its inverse) are searched and the best solution
-  kept, plus a one-move premove pass. A 90-degree whole-cube rotation was
-  deliberately NOT used: it moves the centers, so the rotated cubie state
-  has parity(cp) != parity(ep) and no face-turn sequence can solve it
+- Six views (3 axes x the cube and its inverse) are searched with
+  node-budget shares [0.45, 0.17, 0.12, 0.10, 0.07, 0.06] and the best
+  solution kept. A 90-degree whole-cube rotation was deliberately NOT
+  used: it moves the centers, so the rotated cubie state has
+  parity(cp) != parity(ep) and no face-turn sequence can solve it
   (verified against the kit's own parser, which rejects the rotated
-  facelet string as invalid).
+  facelet string as invalid). No premove pass: 18 x 250k-node premoves
+  never improved a cube in 30 trials.
 - The search is budgeted **only by deterministic node counts** — never by
   wall-clock time, `Date.now()`, or randomness — so the output is
-  byte-identical across runs. Every solution is verified by replay before
+  byte-identical across runs (verified: two full practice runs produced
+  byte-identical solutions). Every solution is verified by replay before
   it is written; a cube that fails is answered with an empty solution
   rather than killing the whole run, so every instance is answered.
 
 ## Results (practice set, kit scorer)
 
-- Score **692,000** / 1,000,000; answered 10/10; passed.
-- Moves: 20, 20, 20, 20, 20, 20, 20, 18, 19, 16 (avg 19.3).
-- Runtime ~22 s for all 10 cubes on this machine (60 s limit, 1 CPU).
-- Generalization (30 fresh random 16–18-move scrambles): 30/30 solved,
-  avg 18.8 moves, worst 21, score 729,000.
+- Score **710,792** / 1,000,000; answered 10/10; passed.
+- Moves: 20, 20, 19, 19, 19, 19, 20, 18, 19, 16 (avg 18.90).
+- Runtime ~35 s CPU total (build ~8 s + search ~27 s) at 25M nodes/cube
+  (60 s wall limit, 1 CPU); the node cap bounds the worst case regardless
+  of final-set difficulty.
+- Generalization (30 fresh random 16–18-move scrambles): 30/30 solved and
+  valid, avg 17.77 moves, worst 20, worst per-cube CPU 4.78 s.
 
-## Run
+## Notes on the prize line
 
-```sh
-node main.ts
-```
-
-Reads `/input/<id>/cube.txt` (or `$MAKEFUN_INPUT_DIR`) and writes
-`/output/<id>/solution.txt` (or `$MAKEFUN_OUTPUT_DIR`).
+The practice-set leaderboard plateau is 838,982 (avg ~16.8 moves), set by
+near-optimal multi-axis solvers. This entry (avg 18.90) is below that
+line; reaching it would need a different algorithm class (optimal or
+near-optimal search with pattern databases), not more tuning of this
+two-phase engine.
