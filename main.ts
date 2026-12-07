@@ -572,6 +572,15 @@ function replayPhase2(init, path, depth) {
 let foundMoves = null; // best solution found by the current solveAxis call (array of moves)
 let BESTLEN = 0; // length of foundMoves, 0 when none
 const _p2path = new Array(12); // scratch phase-2 path (reused; maxD2 <= 12)
+// Per-depth scratch for child ordering in search1 (depth <= 12): avoids
+// allocation inside the hot DFS. _ordH/_ordM hold (child heuristic, move)
+// pairs for the current node's children, insertion-sorted ascending by
+// heuristic with ties broken by move index.
+const _ordH = new Int32Array(13 * 18);
+const _ordM = new Int32Array(13 * 18);
+const _ordTw = new Int32Array(13 * 18);
+const _ordFl = new Int32Array(13 * 18);
+const _ordSl = new Int32Array(13 * 18);
 // twFl (twist+flip pair table) is built for UD and FB only: it is worth
 // ~0.3 moves on those axes, but costs ~2.5s CPU per axis to build; RL
 // (which never improved a cube in 30 trials) uses the weaker
@@ -599,6 +608,45 @@ function search1(tw, fl, sl, depth, maxD1, maxLen, lastFace, path, init) {
     : Math.max(TA.twSl[tw * 495 + sl], TA.flSl[fl * 495 + sl]);
   if (depth + h > maxD1) return;
   if (foundMoves !== null && depth + h >= BESTLEN) return;
+  // Try children in ascending child-heuristic order, but only near the top
+  // of the tree (depth < ORDER_DEPTH): the early BESTLEN tightening comes
+  // from the first descent, while deep nodes dominate the node count and
+  // the per-node ordering overhead. Deeper levels keep the fixed order.
+  const ORDER_DEPTH = 4;
+  if (depth < ORDER_DEPTH) {
+  const base = depth * 18;
+  let n = 0;
+  for (let m = 0; m < 18; m++) {
+    const f = moveFace(m);
+    if (f === lastFace) continue;
+    if (lastFace >= 0 && isOpp(f, lastFace) && f < lastFace) continue;
+    const ctw = TA.twM[tw * 18 + m], cfl = TA.flM[fl * 18 + m], csl = TA.slM[sl * 18 + m];
+    const ch = TA.twFl
+      ? Math.max(TA.twSl[ctw * 495 + csl], TA.flSl[cfl * 495 + csl], TA.twFl[ctw * 2048 + cfl])
+      : Math.max(TA.twSl[ctw * 495 + csl], TA.flSl[cfl * 495 + csl]);
+    let j = n;
+    while (j > 0 && (ch < _ordH[base + j - 1] || (ch === _ordH[base + j - 1] && m < _ordM[base + j - 1]))) {
+      _ordH[base + j] = _ordH[base + j - 1];
+      _ordM[base + j] = _ordM[base + j - 1];
+      _ordTw[base + j] = _ordTw[base + j - 1];
+      _ordFl[base + j] = _ordFl[base + j - 1];
+      _ordSl[base + j] = _ordSl[base + j - 1];
+      j--;
+    }
+    _ordH[base + j] = ch;
+    _ordM[base + j] = m;
+    _ordTw[base + j] = ctw;
+    _ordFl[base + j] = cfl;
+    _ordSl[base + j] = csl;
+    n++;
+  }
+  for (let i = 0; i < n; i++) {
+    const m = _ordM[base + i];
+    path[depth] = m;
+    search1(_ordTw[base + i], _ordFl[base + i], _ordSl[base + i], depth + 1, maxD1, maxLen, moveFace(m), path, init);
+    if (foundMoves !== null && BESTLEN <= 0) return;
+  }
+  } else {
   for (let m = 0; m < 18; m++) {
     const f = moveFace(m);
     if (f === lastFace) continue;
@@ -606,6 +654,7 @@ function search1(tw, fl, sl, depth, maxD1, maxLen, lastFace, path, init) {
     path[depth] = m;
     search1(TA.twM[tw * 18 + m], TA.flM[fl * 18 + m], TA.slM[sl * 18 + m], depth + 1, maxD1, maxLen, f, path, init);
     if (foundMoves !== null && BESTLEN <= 0) return;
+  }
   }
 }
 

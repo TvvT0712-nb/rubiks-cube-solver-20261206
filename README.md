@@ -25,7 +25,9 @@ A fast, deterministic Kociemba two-phase solver written in plain JavaScript
   extended — the "sandwich" effect); phase 2 is an optimal IDA* per prefix.
 - Six views (3 axes x the cube and its inverse) are searched with
   node-budget shares [0.45, 0.17, 0.12, 0.10, 0.07, 0.06] and the best
-  solution kept. A 90-degree whole-cube rotation was deliberately NOT
+  solution kept. Phase-1 children are tried in ascending child-heuristic
+  order near the top of the tree (depth < 4), so a short solution is found
+  early and tightens the best-length bound for the rest of the search. A 90-degree whole-cube rotation was deliberately NOT
   used: it moves the centers, so the rotated cubie state has
   parity(cp) != parity(ep) and no face-turn sequence can solve it
   (verified against the kit's own parser, which rejects the rotated
@@ -40,13 +42,20 @@ A fast, deterministic Kociemba two-phase solver written in plain JavaScript
 
 ## Results (practice set, kit scorer)
 
-- Score **710,792** / 1,000,000; answered 10/10; passed.
-- Moves: 20, 20, 19, 19, 19, 19, 20, 18, 19, 16 (avg 18.90).
-- Runtime ~35 s CPU total (build ~8 s + search ~27 s) at 25M nodes/cube
+- Score **711,462** / 1,000,000; answered 10/10; passed.
+- Moves: 19, 20, 20, 19, 19, 19, 20, 18, 19, 16 (avg 18.90).
+- Runtime ~47 s CPU total (build ~8 s + search ~39 s) at 25M nodes/cube
   (60 s wall limit, 1 CPU); the node cap bounds the worst case regardless
-  of final-set difficulty.
-- Generalization (30 fresh random 16–18-move scrambles): 30/30 solved and
-  valid, avg 17.77 moves, worst 20, worst per-cube CPU 4.78 s.
+  of final-set difficulty. Same CPU profile as v2 (710,792), verified on
+  the same machine.
+- v3 change: phase-1 children tried in ascending child-heuristic order,
+  but only near the top of the tree (depth < 4) — the early BESTLEN
+  tightening is what pays; ordering at all depths cost ~30% CPU for no
+  extra score (measured: full-depth ordering also 711,462 at ~60 s CPU).
+  Deterministic: two full practice runs byte-identical.
+- Generalization (30 fresh random 16–18-move scrambles, kit generator):
+  30/30 solved and valid (verified by replay with the kit's cube model),
+  avg 18.57 moves, worst 21.
 
 ## Notes on the prize line
 
